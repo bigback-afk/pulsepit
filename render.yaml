@@ -1,0 +1,115 @@
+# Render Blueprint for Pulsepit.
+#
+# Provides a Docker web service plus a self-managed MySQL 8 private service,
+# because Render's managed databases are PostgreSQL only and this app's Prisma
+# schema is MySQL. The MySQL service is unmanaged: single instance, no
+# automated backups or point-in-time recovery. Move to a managed MySQL provider
+# before holding real customer data.
+services:
+  - type: pserv
+    name: pulsepit-mysql
+    runtime: image
+    image:
+      url: docker.io/library/mysql:8.4
+    plan: starter
+    region: oregon
+    disk:
+      name: mysql-data
+      mountPath: /var/lib/mysql
+      sizeGB: 10
+    envVars:
+      - key: MYSQL_DATABASE
+        value: pulsepit
+      - key: MYSQL_USER
+        value: pulsepit
+      - key: MYSQL_PASSWORD
+        sync: false
+      - key: MYSQL_ROOT_PASSWORD
+        sync: false
+
+  - type: web
+    name: pulsepit
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    region: oregon
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_URL
+        fromService:
+          type: web
+          name: pulsepit
+          envVarKey: RENDER_EXTERNAL_URL
+      # mysql://pulsepit:<MYSQL_PASSWORD>@pulsepit-mysql:3306/pulsepit
+      # The password cannot be interpolated here, so paste the full URL.
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: DATA_ENCRYPTION_KEY
+        sync: false
+      - key: DATA_ENCRYPTION_KEY_ID
+        value: k1
+      - key: KYC_DATA_ENCRYPTION_KEY
+        sync: false
+      - key: KYC_DATA_ENCRYPTION_KEY_ID
+        value: kyc-v1
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SUPERADMIN_USERNAME
+        value: superadmin
+      - key: SUPERADMIN_EMAIL
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false
+      # Provider credentials — add only when the matching feature goes live.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: RESEND_WEBHOOK_SECRET
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: POOL_INDEXER_SECRET
+        sync: false
+      - key: MARKET_INDEXER_SECRET
+        sync: false
+      - key: COPY_TRADE_WEBHOOK_SECRET
+        sync: false
+      # Safety gates stay off until provider and compliance reviews complete.
+      - key: LIVE_TRADING_ENABLED
+        value: "0"
+      - key: LIVE_CROSS_CHAIN_ENABLED
+        value: "0"
+      - key: LIVE_BITCOIN_ENABLED
+        value: "0"
+      - key: LIVE_SOLANA_ENABLED
+        value: "0"
+      - key: LIVE_BSC_ENABLED
+        value: "0"
+      - key: LIVE_ETHEREUM_ENABLED
+        value: "0"
+      - key: LIVE_COPY_ASSISTED_ENABLED
+        value: "0"
+      - key: LIVE_COPY_AUTOMATION_ENABLED
+        value: "0"
+      - key: COPY_AUTOMATION_ENABLED
+        value: "0"
+      - key: PAPER_TRADING_ENABLED
+        value: "0"
+      - key: INTERNAL_EXCHANGE_ENABLED
+        value: "1"
+      - key: PULSEPIT_ADMIN_TEST_MODE
+        value: "0"
+      - key: DEXSCREENER_API_ENABLED
+        value: "0"
+      - key: DEXSCREENER_API_AUTHORIZED
+        value: "0"

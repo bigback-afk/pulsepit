@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const read = file => readFileSync(file, 'utf8');
+const webhook = read('src/app/api/webhooks/transak/route.ts');
+const transakHelper = read('src/lib/transak.ts');
+const helper = read('src/lib/transak-webhook.ts');
+const reconcile = read('src/app/api/cron/transak-reconcile/route.ts');
+const np = read('src/app/api/webhooks/nowpayments/route.ts');
+const db = read('prisma/schema.prisma');
+const env = read('.env.example');
+const checks = [];
+function check(name, value) { assert.ok(value, name); checks.push(name); }
+check('Transak JWT header restricts algorithm to HS256', /header\?\.alg !== 'HS256'/.test(helper));
+check('Transak webhook uses constant-time HMAC comparison', /timingSafeEqual/.test(helper));
+check('Transak callback is bound to partner order and wallet/customer identifiers', /customer_binding_mismatch/.test(webhook) && /wallet_binding_mismatch/.test(webhook));
+check('Transak completed webhooks require a second authenticated partner-order lookup', /getTransakOrderByPartnerId\(partnerOrderId\)/.test(webhook) && /provider_order_not_completed/.test(webhook));
+check('Transak partner token, currency and widget requests use bounded timeouts and reject redirects', /AbortSignal\.timeout\(10_000\)/.test(transakHelper) && /AbortSignal\.timeout\(15_000\)/.test(transakHelper) && /redirect: 'error'/.test(transakHelper));
+check('Transak duplicate event IDs are idempotent', /order\.eventId === eventId/.test(webhook));
+check('Transak order reconciliation queries exact partnerOrderId', /filter\[partnerOrderId\]/.test(read('src/lib/transak.ts')));
+check('Transak fallback reconciliation requires the cron secret', /x-cron-secret/.test(reconcile));
+check('NOWPayments IPN uses an independent HMAC signature check', /verifyNowPaymentsSignature/.test(np));
+check('NOWPayments checks its own provider payment status before marking paid', /api\.nowpayments\.io\/v1\/payment/.test(np) && /status !== 'finished'/.test(np));
+check('Separate Transak and NOWPayments order models are present', /model FiatOnrampOrder/.test(db) && /model MarketplacePayment/.test(db));
+check('NOWPayments credentials are not embedded in the environment template', /NOWPAYMENTS_API_KEY=""/.test(env) && /NOWPAYMENTS_IPN_SECRET=""/.test(env) && !/NOWPAYMENTS_API_KEY="[^"]+"/.test(env));
+console.log(`Payment reconciliation security checks: ${checks.length}/${checks.length} passed.`);
+for (const name of checks) console.log(`PASS ${name}`);

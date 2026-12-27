@@ -1,0 +1,1895 @@
+// Pulsepit Live — Prisma schema (MySQL)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 Int                 @id @default(autoincrement())
+  email              String              @unique
+  username           String?             @unique
+  passwordHash       String?
+  fullName           String?
+  role               String              @default("user")
+  isBootstrapAdmin   Boolean             @default(false)
+  staffKycRequired   Boolean             @default(false)
+  staffKycVerifiedAt DateTime?
+  mustChangePassword Boolean             @default(false)
+  emailVerifiedAt    DateTime?
+  mfaSecretEnc       String?
+  mfaEnabled         Boolean             @default(false)
+  mfaFailedAttempts  Int                 @default(0)
+  mfaLockedUntil     DateTime?
+  mfaRecoveryCodes   StaffMfaRecoveryCode[]
+  status             String              @default("pending_verification")
+  failedLogins       Int                 @default(0)
+  lockedUntil        DateTime?
+  createdAt          DateTime            @default(now())
+  sessions           Session[]
+  onboarding         Onboarding?
+  wallets            Wallet[]
+  orders             Order[]
+  trades             Trade[]
+  transactions       Transaction[]
+  kycCases           KycCase[]
+  authProviders      AuthProvider[]
+  walletAddresses    WalletAddress[]
+  walletAddressChallenges WalletAddressChallenge[]
+  accountState       AccountState?
+  withdrawalRequests WithdrawalRequest[]
+  emailVerification  EmailVerification?
+  ownedPools         LiquidityPool[]       @relation("PoolOwner")
+  liquidityPositions LiquidityPosition[]
+  liquidityLedgerEntries LiquidityLedgerEntry[]
+  watchlistItems WatchlistItem[]
+  alerts Alert[]
+  scheduledOrders    ScheduledOrder[]
+  receivedCopyIntents CopyIntent[] @relation("CopyIntentFollower")
+  copyAutomationGrants CopyAutomationGrant[]
+  portfolioRiskLimit PortfolioRiskLimit?
+  supportTickets SupportTicket[]
+  challengeEntries PaperChallengeEntry[]
+  tokenReports TokenReport[] @relation("TokenReporter")
+  coolingOffUntil DateTime?
+  createdCopyIntents  CopyIntent[] @relation("CopyIntentCreator")
+  marketplacePayments MarketplacePayment[]
+  aiBotSubscriptions  AiBotSubscription[]
+  aiBotAutomationGrants AiBotAutomationGrant[]
+  coinPromotions      CoinPromotion[]
+  conversationsAsFollower TraderConversation[] @relation("ConversationFollower")
+  conversationsAsCreator TraderConversation[] @relation("ConversationCreator")
+  traderMessages      TraderMessage[] @relation("TraderMessageSender")
+  externalWatchlists  ExternalMarketWatchlistItem[]
+  whaleCampaignDeliveries WhaleCampaignDelivery[]
+  marketAlerts        ExternalMarketAlert[]
+  badges              UserBadge[]
+  whalePreference     WhaleCampaignPreference?
+  developerApiKeys    DeveloperApiKey[]
+  trackedMarketWallets TrackedMarketWallet[]
+  walletDeposits WalletDeposit[]
+  walletFeePayments WalletFeePayment[]
+  walletTransactions WalletTransaction[]
+  fiatOnrampOrders FiatOnrampOrder[]
+  crossChainTransfers CrossChainTransfer[]
+  internalLedgerAccounts InternalLedgerAccount[]
+  internalLedgerSnapshots InternalLedgerSnapshot[]
+  internalLedgerQuotes InternalLedgerQuote[]
+  internalLedgerTransactions InternalLedgerTransaction[]
+  custodyReserveAccounts CustodyReserveAccount[]
+  custodyLedgerAccounts CustodyLedgerAccount[]
+  custodyLedgerTransactions CustodyLedgerTransaction[]
+  custodyDeposits CustodyDeposit[]
+  custodyWithdrawals CustodyWithdrawal[]
+  walletRecoveryEscrow WalletRecoveryEscrow?
+  recoveryKeys RecoveryKeyRecord[]
+  recoveryAuthorizations CustomerRecoveryAuthorization[]
+  accountRestrictions AccountRestriction[]
+  accountStatements CustomerAccountStatement[]
+  riskFlags RiskFlag[]
+  withdrawalReconciliations WithdrawalReconciliation[]
+  internalCashAccounts InternalCashAccount[]
+  internalCashTransactions InternalCashTransaction[]
+  adjustmentProposals BalanceAdjustmentProposal[] @relation("AdjustmentCustomer")
+  adjustmentsRequested BalanceAdjustmentProposal[] @relation("AdjustmentRequester")
+  adjustmentsDecided BalanceAdjustmentProposal[] @relation("AdjustmentDecider")
+}
+
+model EmailVerification {
+  userId      Int      @id
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  lastSentAt  DateTime?
+  resendCount Int      @default(0)
+  sendWindowStartedAt DateTime?
+  sendWindowCount Int @default(0)
+  deliveryStatus String @default("pending") // pending | accepted | delivered | bounced | complained | failed
+  deliveryId String? @unique
+  deliveryError String?
+}
+
+// Non-custodial wallet registration: PUBLIC addresses only.
+// A recovery phrase or private key is never stored in this table.
+model WalletAddress {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain        String // ethereum | bitcoin | solana | bsc
+  address      String
+  registeredAt DateTime @default(now())
+  ownershipVerifiedAt DateTime?
+
+  @@unique([userId, chain])
+  @@unique([chain, address])
+  @@index([userId])
+}
+
+// The customer's actual 12-word phrase, sealed with AES-256-GCM.
+// Superadmin retrieval decrypts this ciphertext. The words are never stored in plaintext
+// and are not written into the audit log.
+model WalletRecoveryEscrow {
+  userId             Int      @id
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phraseCiphertext   String   @db.Text
+  wordCount          Int      @default(12)
+  addressFingerprint String   @db.VarChar(64)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+// Dedicated key record for the sealed recovery phrase.
+// The wrapping key material is the server DATA_ENCRYPTION_KEY version label, not a copy of the phrase.
+// phraseCiphertext on WalletRecoveryEscrow remains the only sealed copy staff can unseal.
+model RecoveryKeyRecord {
+  id         String    @id @default(cuid()) @db.VarChar(191)
+  keyId      String    @unique @db.VarChar(64)
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose    String    @default("wallet_recovery") @db.VarChar(40)
+  algorithm  String    @default("AES-256-GCM") @db.VarChar(40)
+  kekLabel   String    @default("DATA_ENCRYPTION_KEY") @db.VarChar(64)
+  commitment String    @db.VarChar(64)
+  status     String    @default("active") @db.VarChar(16)
+  version    Int       @default(1)
+  createdAt  DateTime  @default(now())
+  rotatedAt  DateTime?
+
+  @@index([userId, status])
+}
+
+// Audited recovery case. Customer authorization is recorded here.
+// Staff phrase retrieval remains a separate, audited reveal and is not removed.
+model CustomerRecoveryAuthorization {
+  id                   String    @id @default(cuid()) @db.VarChar(191)
+  userId               Int
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status               String    @default("requested") @db.VarChar(32)
+  reason               String    @db.VarChar(240)
+  requestedByRole      String    @db.VarChar(16)
+  verifierUserId       Int?
+  customerAuthorizedAt DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([userId, status, createdAt])
+}
+
+// Durable per-user account state (JSON blob + optimistic version).
+// Replaces the browser-only seed that caused the balance-reset defect.
+model AccountState {
+  userId    Int      @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  state     String // JSON blob; max 256 KiB enforced at the API layer
+  version   BigInt   @default(0)
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+// Automated-withdrawal verification queue. Approves within 5 minutes.
+// Live payout stays fail-closed; payoutStatus only reaches
+// 'queued_for_custody_provider' (never 'sent' without a contracted provider).
+model WithdrawalRequest {
+  id             Int       @id @default(autoincrement())
+  userId         Int
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset          String // ethereum | bitcoin | solana | bsc
+  amountUsd      Decimal   @db.Decimal(18, 2)
+  toAddress      String
+  status         String    @default("pending") // pending | approved | rejected | expired
+  checks         String? // JSON audit of the deterministic automated checks
+  createdAt      DateTime  @default(now())
+  verifyDeadline DateTime
+  approvedAt     DateTime?
+  approvedBy     String?
+  payoutStatus   String    @default("none") // none | queued_for_custody_provider
+
+  @@index([userId])
+  @@index([status])
+}
+
+model AuthProvider {
+  id          Int    @id @default(autoincrement())
+  userId      Int
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider    String // "google"
+  providerUid String
+
+  @@unique([provider, providerUid])
+}
+
+
+// Single-use staff MFA recovery codes. Only SHA-256 token hashes are persisted.
+model StaffMfaRecoveryCode {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique @db.VarChar(64)
+  createdAt DateTime @default(now())
+  usedAt    DateTime?
+  @@index([userId, usedAt])
+}
+
+model Session {
+  id         String    @id // 64-hex opaque
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  csrfToken  String
+  ip         String?
+  mfaPassed  Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
+
+model Onboarding {
+  userId          Int       @id
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  experienceLevel String? // beginner | intermediate | advanced | expert
+  partnerOptIn    Boolean   @default(false)
+  partnerStatus   String    @default("none")
+  completedAt     DateTime?
+}
+
+model KycCase {
+  id                String            @id
+  userId            Int
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider          String            @default("persona")
+  providerInquiryId String?
+  status            String            @default("pending")
+  rejectionReason   String?
+  sanctions         String            @default("pending")
+  pep               String            @default("pending")
+  adverseMedia      String            @default("pending")
+  submittedAt       DateTime          @default(now())
+  completedAt       DateTime?
+  personalDataEnc   String?           @db.LongText // AES-256-GCM encrypted PII JSON
+  country           String?
+  documentType      String?
+  documentLast4     String?
+  consentAt         DateTime?
+  reviewedAt        DateTime?
+  reviewedByUserId  Int?
+  reviewNotes       String?           @db.VarChar(500)
+  documents         KycDocument[]
+  auditEvents       KycAuditEvent[]
+  webhooks          KycWebhookEvent[]
+}
+
+model KycDocument {
+  id              Int      @id @default(autoincrement())
+  caseId          String
+  kycCase         KycCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  side            String   // front | back | selfie
+  mimeType        String   // validated PDF/JPEG/PNG
+  sizeBytes       Int
+  encryptionKeyId String
+  encryptedBytes  Bytes    @db.LongBlob // AES-256-GCM ciphertext; never store plaintext files
+  createdAt       DateTime @default(now())
+  @@index([caseId, createdAt])
+}
+
+model KycAuditEvent {
+  id          Int      @id @default(autoincrement())
+  caseId      String
+  kycCase     KycCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  actorUserId Int?
+  event       String   // submitted | approved | rejected | document_downloaded
+  safeDetails String?  @db.VarChar(500)
+  createdAt   DateTime @default(now())
+  @@index([caseId, createdAt])
+}
+
+model KycWebhookEvent {
+  id             String    @id // provider event id (idempotency)
+  caseId         String?
+  eventType      String
+  signatureValid Boolean
+  rawPayloadEnc  String? // AES-256-GCM at rest
+  processedAt    DateTime?
+  attempts       Int       @default(0)
+  lastError      String?
+  receivedAt     DateTime  @default(now())
+  KycCase        KycCase?  @relation(fields: [kycCaseId], references: [id])
+  kycCaseId      String?
+}
+
+model Wallet {
+  id      Int     @id @default(autoincrement())
+  userId  Int
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset   String  @default("USD") // USD | BTC | SOL | ETH | BNB
+  balance Decimal @default(0) @db.Decimal(38, 8)
+  locked  Decimal @default(0) @db.Decimal(38, 8)
+
+  @@unique([userId, asset])
+}
+
+model Network {
+  id           String @id // solana | bsc | bitcoin | ethereum
+  name         String
+  depositAsset String
+}
+
+model Coin {
+  id            Int         @id @default(autoincrement())
+  symbol        String
+  name          String
+  network       String
+  origin        String // "ai" | "user"
+  creatorUserId Int?
+  description   String?
+  totalSupply   Decimal     @db.Decimal(38, 8)
+  liquidityUsd  Decimal     @default(0) @db.Decimal(38, 8)
+  riskFlags     String?
+  safetyScore   Int         @default(50)
+  status        String      @default("active")
+  createdAt     DateTime    @default(now())
+  ticks         PriceTick[]
+  address       String?
+  logoUrl       String?
+  source        String?
+  isMemecoin    Boolean             @default(false)
+  trades        Trade[]
+  AiTrade       AiTrade[]
+  watchlistItems WatchlistItem[]
+  alerts Alert[]
+  reports TokenReport[]
+  Order         Order[]
+  promotions    CoinPromotion[]
+  marketplacePayments MarketplacePayment[]
+  aiBotSignals  AiBotSignal[]
+
+  @@unique([network, symbol])
+  @@index([status, createdAt])
+}
+
+model PriceTick {
+  id           Int      @id @default(autoincrement())
+  coinId       Int
+  coin         Coin     @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  priceUsd     Decimal  @db.Decimal(38, 12)
+  volume24hUsd Decimal  @default(0) @db.Decimal(38, 4)
+  liquidityUsd Decimal  @default(0) @db.Decimal(38, 4)
+  changePct1m  Decimal  @default(0) @db.Decimal(10, 4)
+  tickAt       DateTime @default(now())
+
+  @@index([coinId, tickAt])
+}
+
+model AiWallet {
+  id           Int       @id @default(autoincrement())
+  handle       String    @unique
+  archetype    String // scout | momentum | contrarian | whale | paper_hands | rug_bot | market_maker
+  balanceUsd   Decimal   @default(10000) @db.Decimal(38, 4)
+  riskAppetite Float     @default(0.5)
+  AiTrade      AiTrade[]
+}
+
+model AiTrade {
+  id        Int      @id @default(autoincrement())
+  walletId  Int
+  wallet    AiWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  coinId    Int
+  coin      Coin     @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  side      String
+  amountUsd Decimal  @db.Decimal(38, 4)
+  priceUsd  Decimal  @db.Decimal(38, 12)
+  rationale String?
+  createdAt DateTime @default(now())
+
+  @@index([coinId, createdAt])
+}
+
+model MarketEvent {
+  id        Int      @id @default(autoincrement())
+  coinId    Int
+  type      String // pump | dump | crash | listing | rug_pull | liquidity_added
+  severity  String
+  story     String
+  createdAt DateTime @default(now())
+}
+
+model Order {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coinId    Int
+  coin      Coin     @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  mode      String // paper | live
+  side      String
+  amountUsd Decimal  @db.Decimal(38, 8)
+  status    String   @default("filled")
+  createdAt DateTime @default(now())
+  trades    Trade[]
+}
+
+model Trade {
+  id          Int      @id @default(autoincrement())
+  orderId     Int
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coinId      Int
+  coin        Coin     @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  mode        String
+  side        String
+  amountUsd   Decimal  @db.Decimal(38, 8)
+  quantity    Decimal  @db.Decimal(38, 12)
+  priceUsd    Decimal  @db.Decimal(38, 12)
+  slippageBps Int      @default(0)
+  executedAt  DateTime @default(now())
+
+  @@index([userId, executedAt])
+}
+
+model CopySubscription {
+  id                   Int      @id @default(autoincrement())
+  followerUserId       Int
+  creatorUserId        Int
+  mode                 String   @default("paper")
+  allocationUsd        Decimal  @db.Decimal(38, 8)
+  perTradeCapPct       Decimal  @default(5) @db.Decimal(5, 2)
+  maxDrawdownPct       Decimal  @default(20) @db.Decimal(6, 3)
+  maxSlippageBps       Int      @default(100)
+  maxConcurrentTrades  Int      @default(3)
+  maxSinglePositionPct Decimal  @default(10) @db.Decimal(5, 2)
+  maxTotalExposurePct  Decimal  @default(50) @db.Decimal(5, 2)
+  dailyLossLimitPct    Decimal  @default(10) @db.Decimal(5, 2)
+  cashUsd              Decimal  @default(0) @db.Decimal(38, 8)
+  peakEquityUsd        Decimal? @db.Decimal(38, 8)
+  coolingOffUntil      DateTime?
+  status               String   @default("active")
+  assistedChain        String?
+  // Reset when a stopped strategy is re-enabled; prevents replaying old leader trades.
+  startedAt            DateTime @default(now())
+  automationGrant      CopyAutomationGrant?
+  automationJobs       CopyAutomationJob[]
+  spendTokenAddress    String?
+  spendTokenDecimals   Int      @default(6)
+
+  @@unique([followerUserId, creatorUserId, mode])
+  @@index([followerUserId, status])
+  @@index([creatorUserId, status])
+}
+
+// Paper-mode copy book: no live keys, network RPC or user private keys.
+
+// Optional unattended live-copy authorization. A reference to a third-party
+// smart-account/MPC delegation is stored; no seed phrase or private key is held.
+model CopyAutomationGrant {
+  id                Int                @id @default(autoincrement())
+  userId            Int
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptionId    Int                @unique
+  subscription      CopySubscription   @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  chain             String
+  walletAddress     String
+  delegationRef     String             @unique
+  provider          String             @default("external_mpc")
+  maxTradeUsd       Decimal            @db.Decimal(38, 8)
+  maxDailyUsd       Decimal            @db.Decimal(38, 8)
+  maxSlippageBps    Int                @default(100)
+  allowedTokensJson String?            @db.LongText
+  expiresAt         DateTime
+  status            String             @default("active") // active | revoked | expired | suspended
+  lastUsedAt        DateTime?
+  createdAt         DateTime           @default(now())
+  jobs              CopyAutomationJob[]
+  @@index([userId, status])
+  @@index([status, expiresAt])
+}
+
+model CopyAutomationJob {
+  id             Int                @id @default(autoincrement())
+  grantId        Int
+  grant          CopyAutomationGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  subscriptionId Int
+  subscription   CopySubscription   @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  leaderTradeId  Int
+  side           String
+  inputToken     String
+  outputToken    String
+  amountUsd      Decimal            @db.Decimal(38, 8)
+  status         String             @default("queued") // queued | submitted | confirmed | skipped | failed
+  providerRef    String?
+  txHash         String?
+  reason         String?            @db.VarChar(240)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  @@unique([subscriptionId, leaderTradeId])
+  @@index([status, createdAt])
+  @@index([grantId, createdAt])
+}
+
+model CopyPosition {
+  id             Int      @id @default(autoincrement())
+  followerUserId Int
+  creatorUserId  Int
+  coinId         Int
+  quantity       Decimal  @default(0) @db.Decimal(38, 12)
+  costBasisUsd   Decimal  @default(0) @db.Decimal(38, 8)
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+
+  @@unique([followerUserId, creatorUserId, coinId])
+  @@index([followerUserId, creatorUserId])
+}
+
+model CopyExecution {
+  id             Int      @id @default(autoincrement())
+  subscriptionId Int
+  followerUserId Int
+  creatorUserId  Int
+  leaderTradeId  Int
+  coinId         Int
+  side           String
+  status         String   // executed | skipped
+  reason         String?
+  amountUsd      Decimal  @default(0) @db.Decimal(38, 8)
+  quantity       Decimal  @default(0) @db.Decimal(38, 12)
+  realizedPnlUsd Decimal  @default(0) @db.Decimal(38, 8)
+  createdAt      DateTime @default(now())
+
+  @@unique([followerUserId, leaderTradeId])
+  @@index([followerUserId, createdAt])
+  @@index([subscriptionId, createdAt])
+}
+
+// Verified creator swaps used as live-copy signal sources. The row is created only
+// after the creator wallet's on-chain transaction is verified by a chain RPC.
+model CopyLeaderTrade {
+  id                 Int      @id @default(autoincrement())
+  creatorUserId      Int
+  chain              String
+  coinId             Int
+  side               String   // buy | sell
+  inputTokenAddress  String
+  outputTokenAddress String
+  amountUsd          Decimal  @db.Decimal(38, 8)
+  txHash             String   @unique
+  createdAt          DateTime @default(now())
+  @@index([creatorUserId, createdAt])
+}
+
+// A real-trade copy signal is queued for explicit follower review/signing.
+// Pulsepit never holds a delegated key or submits an unattended copy trade.
+model CopyIntent {
+  id                 Int      @id @default(autoincrement())
+  followerUserId     Int
+  follower           User     @relation("CopyIntentFollower", fields: [followerUserId], references: [id], onDelete: Cascade)
+  creatorUserId      Int
+  creator            User     @relation("CopyIntentCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
+  leaderTradeId      Int
+  coinId             Int
+  chain              String
+  side               String
+  inputTokenAddress  String
+  outputTokenAddress String
+  suggestedAmountUsd Decimal  @db.Decimal(38, 8)
+  maxSlippageBps    Int      @default(100)
+  inputDecimals     Int      @default(6)
+  outputDecimals    Int      @default(9)
+  status             String   @default("awaiting_signature") // awaiting_signature | confirmed | skipped | expired
+  source             String   @default("paper") // paper | verified_onchain
+  sourceTxHash       String?
+  reason             String?
+  txHash             String?
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([followerUserId, leaderTradeId])
+  @@index([followerUserId, status, createdAt])
+}
+
+model WatchlistItem {
+  userId  Int
+  user    User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coinId  Int
+  coin    Coin @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  addedAt DateTime @default(now())
+
+  @@id([userId, coinId])
+  @@index([coinId, addedAt])
+}
+
+model Alert {
+  id              Int      @id @default(autoincrement())
+  userId          Int
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coinId          Int
+  coin            Coin     @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  metric          String // price_above | price_below | volume_spike | liquidity_drop | pct_change
+  threshold       Decimal  @db.Decimal(38, 12)
+  quietStart      String? // "23:00"
+  quietEnd        String? // "07:00"
+  maxPerDay       Int      @default(4)
+  enabled         Boolean  @default(true)
+  lastTriggeredAt DateTime?
+  createdAt       DateTime @default(now())
+  events          AlertEvent[]
+  @@index([userId, enabled, createdAt])
+  @@index([coinId, enabled])
+}
+
+
+model AlertEvent {
+  id            Int      @id @default(autoincrement())
+  alertId       Int
+  alert         Alert    @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  observedValue Decimal  @db.Decimal(38, 12)
+  message       String   @db.VarChar(240)
+  status        String   @default("created") // created | read | delivery_failed
+  triggeredAt   DateTime @default(now())
+  @@index([alertId, triggeredAt])
+}
+
+model TokenReport {
+  id              Int      @id @default(autoincrement())
+  coinId           Int
+  coin             Coin     @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  reporterUserId   Int?
+  reporter         User?    @relation("TokenReporter", fields: [reporterUserId], references: [id], onDelete: SetNull)
+  category         String // scam | phishing | impersonation | spam | malicious_tax | other
+  details          String?  @db.VarChar(1000)
+  status           String   @default("open")
+  reviewedByUserId Int?
+  reviewerNote     String?  @db.VarChar(500)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  @@index([coinId, status, createdAt])
+}
+
+model ModerationAction {
+  id          Int      @id @default(autoincrement())
+  adminUserId Int?
+  targetType  String
+  targetId    Int
+  action      String
+  reason      String
+  createdAt   DateTime @default(now())
+}
+
+model LessonProgress {
+  userId      Int
+  lessonId    Int
+  completedAt DateTime @default(now())
+
+  @@id([userId, lessonId])
+}
+
+
+model PortfolioRiskLimit {
+  userId               Int      @id
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  maxSinglePositionPct Decimal  @default(10) @db.Decimal(5, 2)
+  maxTotalExposurePct  Decimal  @default(50) @db.Decimal(5, 2)
+  maxDailyLossPct      Decimal  @default(8) @db.Decimal(5, 2)
+  maxTradesPerDay      Int      @default(30)
+  updatedAt            DateTime @updatedAt
+}
+
+model SupportTicket {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject      String   @db.VarChar(120)
+  body         String   @db.VarChar(4000)
+  category     String   @default("general")
+  status       String   @default("open") // open | in_progress | resolved | closed
+  adminReply   String?  @db.VarChar(4000)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  @@index([userId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+
+model PlatformSetting {
+  key             String   @id
+  value           String   @db.LongText
+  description     String?  @db.VarChar(240)
+  updatedAt       DateTime @updatedAt
+  updatedByUserId Int?
+}
+
+model PaperChallenge {
+  id             Int      @id @default(autoincrement())
+  slug           String   @unique
+  title          String
+  description    String?  @db.VarChar(500)
+  startsAt       DateTime
+  endsAt         DateTime
+  startingUsd    Decimal  @default(10000) @db.Decimal(38, 8)
+  status         String   @default("scheduled") // scheduled | active | completed
+  createdAt      DateTime @default(now())
+  entries        PaperChallengeEntry[]
+  @@index([status, startsAt])
+}
+
+model PaperChallengeEntry {
+  id             Int           @id @default(autoincrement())
+  challengeId    Int
+  challenge      PaperChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId         Int
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  virtualCashUsd Decimal       @default(10000) @db.Decimal(38, 8)
+  realizedPnlUsd Decimal       @default(0) @db.Decimal(38, 8)
+  score          Decimal       @default(0) @db.Decimal(12, 6)
+  joinedAt       DateTime      @default(now())
+  @@unique([challengeId, userId])
+  @@index([challengeId, score])
+}
+
+model Transaction {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String // deposit | withdrawal
+  asset     String // BTC | SOL | USDT | ETH | BNB
+  network   String
+  amountUsd Decimal  @db.Decimal(38, 8)
+  address   String?
+  status    String   @default("completed") // pending | processing | completed | failed
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+
+// Pool configuration is persisted independently of chain deployment.
+// `contractAddress` + `isOnchain` are only set by a verified deployment process.
+model LiquidityPool {
+  id              Int                @id @default(autoincrement())
+  ownerUserId     Int
+  owner           User               @relation("PoolOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  chain           String             // solana | bsc | ethereum
+  baseSymbol      String
+  baseAddress     String?
+  quoteSymbol     String
+  quoteAddress    String?
+  feeBps          Int                @default(30)
+  minPrice        Decimal?           @db.Decimal(38, 18)
+  maxPrice        Decimal?           @db.Decimal(38, 18)
+  visible         Boolean            @default(true)
+  status          String             @default("active") // active | paused | closed
+  reserveBase     Decimal            @default(0) @db.Decimal(38, 18)
+  reserveQuote    Decimal            @default(0) @db.Decimal(38, 18)
+  tvlUsd          Decimal            @default(0) @db.Decimal(38, 8)
+  contractAddress String?
+  isOnchain       Boolean            @default(false)
+  description     String?            @db.VarChar(280)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  positions       LiquidityPosition[]
+  ledgerEntries   LiquidityLedgerEntry[]
+  @@index([ownerUserId, createdAt])
+  @@index([chain, visible, status])
+}
+
+model LiquidityPosition {
+  id        Int           @id @default(autoincrement())
+  poolId    Int
+  pool      LiquidityPool @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lpUnits   Decimal       @default(0) @db.Decimal(38, 18)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  @@unique([poolId, userId])
+  @@index([poolId, lpUnits])
+}
+
+
+// Internal practice-ledger entries only. These records are backed by the
+// user's existing Wallet(asset="USD") practice balance and are not blockchain
+// deposits, token custody, or redeemable real-world assets.
+model LiquidityLedgerEntry {
+  id              Int           @id @default(autoincrement())
+  idempotencyKey  String        @unique
+  userId          Int
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  poolId          Int
+  pool            LiquidityPool @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  kind            String        // practice_deposit | practice_withdrawal
+  asset           String        @default("USD")
+  amountUsd       Decimal       @db.Decimal(38, 8)
+  lpUnits         Decimal       @db.Decimal(38, 18)
+  status          String        @default("completed")
+  createdAt       DateTime      @default(now())
+
+  @@index([userId, createdAt])
+  @@index([poolId, createdAt])
+}
+
+model ScheduledOrder {
+  id                Int      @id @default(autoincrement())
+  userId            Int
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain             String
+  kind              String   // limit | twap
+  side              String   // buy | sell
+  inputToken        String
+  outputToken       String
+  amount             Decimal  @db.Decimal(38, 0) // raw token units, no floating-point conversion
+  limitPrice        Decimal? @db.Decimal(38, 18)
+  slices            Int      @default(1)
+  intervalSeconds   Int      @default(60)
+  completedSlices   Int      @default(0)
+  status            String   @default("open") // open | executing | completed | cancelled | failed
+  nextExecutionAt   DateTime?
+  expiresAt         DateTime?
+  inputDecimals     Int      @default(18)
+  maxSlippageBps    Int      @default(100)
+  outputDecimals    Int      @default(18)
+  lastEvaluatedAt   DateTime?
+  lastObservedPrice Decimal? @db.Decimal(38, 18)
+  triggeredAt       DateTime?
+  intents           OrderExecutionIntent[]
+  createdAt         DateTime @default(now())
+  @@index([userId, status, createdAt])
+  @@index([status, nextExecutionAt])
+}
+
+// Worker-created execution slices. Each still requires the user's own wallet signature.
+model OrderExecutionIntent {
+  id          Int            @id @default(autoincrement())
+  orderId     Int
+  order       ScheduledOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId      Int
+  sliceIndex  Int            @default(1)
+  amount      Decimal        @db.Decimal(38, 0) // raw token units, no floating-point conversion
+  signalPrice Decimal?       @db.Decimal(38, 18)
+  status      String         @default("awaiting_signature") // awaiting_signature | confirmed | expired | cancelled
+  txHash      String?
+  expiresAt   DateTime
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@unique([orderId, sliceIndex])
+  @@index([userId, status, createdAt])
+}
+
+
+// AI copy-trading marketplace. Price tiers are product prices, not performance
+// promises. Active purchaser counts are derived from paid subscriptions only.
+model AiCopyBot {
+  id               Int                 @id @default(autoincrement())
+  slug             String              @unique @db.VarChar(80)
+  name             String              @db.VarChar(120)
+  tier             String              // C | B | A | S
+  priceUsd         Decimal             @db.Decimal(18, 2)
+  durationDays     Int                 @default(30)
+  chains           String              @db.VarChar(160) // JSON array
+  strategy         String              @db.VarChar(120)
+  riskLevel        String              @db.VarChar(24)
+  minConfidenceBps Int                 @default(7000)
+  maxSignalUsd     Decimal             @default(250) @db.Decimal(18, 2)
+  efficiencyTargetPct Decimal          @default(65.00) @db.Decimal(5, 2)
+  riskLimitUsd        Decimal          @default(250.00) @db.Decimal(18, 2)
+  tradingAllocationUsd Decimal         @default(1000.00) @db.Decimal(18, 2)
+  maxDrawdownPct      Decimal          @default(15.00) @db.Decimal(5, 2)
+  stopLossPct         Decimal          @default(8.00) @db.Decimal(5, 2)
+  maxOpenTrades       Int              @default(3)
+  supportedPairs      String           @default("[]") @db.VarChar(400)
+  description      String              @db.VarChar(1200)
+  generatedDetails String?             @db.LongText
+  modelVersion     String?             @db.VarChar(80)
+  isActive         Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  payments         MarketplacePayment[]
+  subscriptions    AiBotSubscription[]
+  signals          AiBotSignal[]
+  @@index([isActive, tier, priceUsd])
+}
+
+model MarketplacePayment {
+  id                String      @id @default(cuid()) @db.VarChar(32)
+  userId            Int
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind              String      // ai_bot_subscription | coin_promotion
+  botId             Int?
+  bot               AiCopyBot?  @relation(fields: [botId], references: [id], onDelete: SetNull)
+  coinId            Int?
+  coin              Coin?       @relation(fields: [coinId], references: [id], onDelete: SetNull)
+  amountUsd         Decimal     @db.Decimal(18, 2)
+  payCurrency       String      @db.VarChar(24) // btc | sol
+  provider          String      @default("nowpayments")
+  providerInvoiceId String?     @unique @db.VarChar(120)
+  invoiceUrl        String?     @db.VarChar(1000)
+  status            String      @default("pending") // pending | confirming | paid | failed | expired | refunded
+  providerStatus    String?     @db.VarChar(40)
+  expiresAt         DateTime?
+  paidAt            DateTime?
+  metadataJson      String?     @db.LongText
+  createdAt         DateTime    @default(now())
+  botSubscription   AiBotSubscription?
+  promotion         CoinPromotion?
+  @@index([userId, status, createdAt])
+  @@index([kind, status, createdAt])
+}
+
+model FiatOnrampOrder {
+  id                String   @id @default(cuid()) @db.VarChar(32)
+  partnerOrderId    String   @unique @db.VarChar(48)
+  transakOrderId    String?  @unique @db.VarChar(100)
+  userId            Int
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  walletAddress     String   @db.VarChar(180)
+  network           String   @db.VarChar(24)
+  fiatCurrency      String   @db.VarChar(8)
+  cryptoCurrency    String   @default("USDC") @db.VarChar(16)
+  paymentMethod     String   @default("credit_debit_card") @db.VarChar(32)
+  fiatAmount        Decimal? @db.Decimal(18, 2)
+  cryptoAmount      Decimal? @db.Decimal(38, 18)
+  status            String   @default("created") @db.VarChar(48)
+  providerStatus    String?  @db.VarChar(48)
+  eventId           String?  @db.VarChar(48)
+  transactionHash   String?  @db.VarChar(180)
+  transactionLink   String?  @db.VarChar(1000)
+  providerPayloadJson String? @db.LongText
+  confirmedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  exchangeRate      Decimal? @db.Decimal(38, 18)
+  providerFee       Decimal? @db.Decimal(18, 2)
+  networkFee        Decimal? @db.Decimal(18, 2)
+  failureReason     String?  @db.VarChar(180)
+  refundReference   String?  @db.VarChar(48)
+  refundedAt        DateTime?
+  chargebackReference String? @db.VarChar(48)
+  chargebackStatus  String?  @db.VarChar(32)
+
+  @@index([userId, status, createdAt])
+  @@index([status, updatedAt])
+}
+
+model CrossChainTransfer {
+  id                    String   @id @default(cuid()) @db.VarChar(32)
+  userId                Int
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider              String   @default("lifi") @db.VarChar(24)
+  providerQuoteId       String?  @unique @db.VarChar(100)
+  fromChain             String   @db.VarChar(24)
+  toChain               String   @db.VarChar(24)
+  fromChainId           BigInt
+  toChainId             BigInt
+  fromAddress           String   @db.VarChar(180)
+  toAddress             String   @db.VarChar(180)
+  fromToken             String   @db.VarChar(180)
+  toToken               String   @db.VarChar(180)
+  fromAmount            String   @db.VarChar(100)
+  estimatedToAmount     String?  @db.VarChar(100)
+  minimumToAmount       String?  @db.VarChar(100)
+  fromTokenSymbol       String?  @db.VarChar(32)
+  toTokenSymbol         String?  @db.VarChar(32)
+  bridge                String?  @db.VarChar(80)
+  tool                  String?  @db.VarChar(80)
+  transactionRequestJson String  @db.LongText
+  sourceTxHash          String?  @unique @db.VarChar(180)
+  destinationTxHash     String?  @db.VarChar(180)
+  status                String   @default("quoted") @db.VarChar(32)
+  providerStatus        String?  @db.VarChar(48)
+  providerPayloadJson   String?  @db.LongText
+  expiresAt             DateTime
+  submittedAt           DateTime?
+  completedAt           DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([userId, status, createdAt])
+  @@index([status, updatedAt])
+}
+
+model AiBotSubscription {
+  id          Int                @id @default(autoincrement())
+  userId      Int
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  botId       Int
+  bot         AiCopyBot          @relation(fields: [botId], references: [id], onDelete: Cascade)
+  paymentId   String             @unique @db.VarChar(32)
+  payment     MarketplacePayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  priceUsd    Decimal            @db.Decimal(18, 2)
+  status      String             @default("active") // active | paused | expired | cancelled
+  startedAt   DateTime           @default(now())
+  expiresAt   DateTime
+  createdAt   DateTime           @default(now())
+  automationGrant AiBotAutomationGrant?
+  executionJobs AiBotExecutionJob[]
+  @@index([userId, status, expiresAt])
+  @@index([botId, status, expiresAt])
+}
+
+model AiBotSignal {
+  id               Int       @id @default(autoincrement())
+  botId            Int
+  bot              AiCopyBot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  coinId           Int
+  coin             Coin      @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  chain            String    @db.VarChar(24)
+  side             String    // buy | sell | hold
+  inputToken       String    @db.VarChar(100)
+  outputToken      String    @db.VarChar(100)
+  suggestedAmountUsd Decimal @db.Decimal(38, 8)
+  referencePriceUsd Decimal? @db.Decimal(38, 18)
+  confidenceBps    Int       @default(0)
+  rationale        String    @db.VarChar(1200)
+  modelVersion     String    @db.VarChar(80)
+  signalKey        String    @unique @db.VarChar(160)
+  status           String    @default("active") // active | expired | suppressed
+  expiresAt        DateTime
+  createdAt        DateTime  @default(now())
+  executionJobs    AiBotExecutionJob[]
+  @@index([botId, createdAt])
+  @@index([coinId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model AiBotAutomationGrant {
+  id             Int                @id @default(autoincrement())
+  userId         Int
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptionId Int                @unique
+  subscription   AiBotSubscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  chain          String             @db.VarChar(24)
+  walletAddress  String             @db.VarChar(160)
+  delegationRef  String             @unique @db.VarChar(180)
+  provider       String             @default("external_mpc")
+  maxTradeUsd    Decimal            @db.Decimal(38, 8)
+  maxDailyUsd    Decimal            @db.Decimal(38, 8)
+  maxSlippageBps Int                @default(100)
+  maxTotalExposureUsd Decimal       @default(500) @db.Decimal(38, 8)
+  maxSinglePositionUsd Decimal      @default(100) @db.Decimal(38, 8)
+  allowedTokensJson String?         @db.LongText
+  expiresAt      DateTime
+  status         String             @default("active") // active | revoked | expired | suspended
+  lastUsedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  jobs           AiBotExecutionJob[]
+  @@index([userId, status])
+  @@index([status, expiresAt])
+}
+
+model AiBotExecutionJob {
+  id             Int                @id @default(autoincrement())
+  grantId        Int
+  grant          AiBotAutomationGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  subscriptionId Int
+  subscription   AiBotSubscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  signalId       Int
+  signal         AiBotSignal        @relation(fields: [signalId], references: [id], onDelete: Cascade)
+  side           String
+  inputToken     String             @db.VarChar(100)
+  outputToken    String             @db.VarChar(100)
+  amountUsd      Decimal            @db.Decimal(38, 8)
+  status         String             @default("queued") // queued | submitted | confirmed | skipped | failed
+  providerRef    String?            @db.VarChar(180)
+  txHash         String?            @db.VarChar(180)
+  referencePriceUsd Decimal?        @db.Decimal(38, 18)
+  realizedPnlUsd Decimal?           @db.Decimal(38, 8)
+  reason         String?            @db.VarChar(240)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  @@unique([subscriptionId, signalId])
+  @@index([status, createdAt])
+  @@index([grantId, createdAt])
+}
+
+// Durable one-to-one follower/trader conversation and messages.
+model TraderConversation {
+  id               Int       @id @default(autoincrement())
+  followerUserId   Int
+  follower         User      @relation("ConversationFollower", fields: [followerUserId], references: [id], onDelete: Cascade)
+  creatorUserId    Int
+  creator          User      @relation("ConversationCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
+  lastMessageAt    DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+  messages         TraderMessage[]
+  @@unique([followerUserId, creatorUserId])
+  @@index([creatorUserId, lastMessageAt])
+  @@index([followerUserId, lastMessageAt])
+}
+
+model TraderMessage {
+  id             Int               @id @default(autoincrement())
+  conversationId Int
+  conversation   TraderConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderUserId   Int
+  sender         User              @relation("TraderMessageSender", fields: [senderUserId], references: [id], onDelete: Cascade)
+  body           String            @db.VarChar(2000)
+  readAt         DateTime?
+  createdAt      DateTime          @default(now())
+  @@index([conversationId, createdAt])
+  @@index([senderUserId, createdAt])
+}
+
+model CoinPromotion {
+  id          Int                @id @default(autoincrement())
+  userId      Int
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coinId      Int
+  coin        Coin               @relation(fields: [coinId], references: [id], onDelete: Cascade)
+  paymentId   String             @unique @db.VarChar(32)
+  payment     MarketplacePayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  tier        String             // basic | featured | spotlight
+  placement   String             @default("sponsored")
+  startsAt    DateTime           @default(now())
+  endsAt      DateTime
+  status      String             @default("active")
+  createdAt   DateTime           @default(now())
+  @@index([coinId, status, endsAt])
+  @@index([status, startsAt, endsAt])
+  deliveries WhaleCampaignDelivery[]
+}
+
+
+// External market watchlists store public token identifiers, never private wallet material.
+model ExternalMarketWatchlistItem {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain        String   @db.VarChar(24)
+  tokenAddress String   @db.VarChar(180)
+  pairAddress  String?  @db.VarChar(180)
+  tokenSymbol  String   @db.VarChar(32)
+  tokenName    String   @db.VarChar(120)
+  tokenImage   String?  @db.VarChar(1000)
+  listName     String   @default("Default") @db.VarChar(48)
+  createdAt    DateTime @default(now())
+  @@unique([userId, listName, chain, tokenAddress])
+  @@index([userId, createdAt])
+}
+
+model ExternalMarketAlert {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain        String   @db.VarChar(24)
+  tokenAddress String   @db.VarChar(180)
+  tokenSymbol  String   @db.VarChar(32)
+  metric       String   // price_above | price_below | pct_change | volume_spike | liquidity_drop
+  threshold    Decimal  @db.Decimal(38, 12)
+  timeframe    String   @default("h1")
+  enabled      Boolean  @default(true)
+  lastTriggeredAt DateTime?
+  createdAt    DateTime @default(now())
+  events       ExternalMarketAlertEvent[]
+  @@index([userId, enabled, createdAt])
+  @@index([chain, tokenAddress, enabled])
+}
+
+// First-party chain-indexer events. These are populated only by a trusted webhook/RPC worker.
+model IndexedChainEvent {
+  id             BigInt   @id @default(autoincrement())
+  eventKey       String   @unique @db.VarChar(200)
+  chain          String   @db.VarChar(24)
+  eventType      String   @db.VarChar(32) // swap | liquidity_add | liquidity_remove | transfer | pair_created
+  tokenAddress   String?  @db.VarChar(180)
+  pairAddress    String?  @db.VarChar(180)
+  walletAddress  String?  @db.VarChar(180)
+  side           String?  @db.VarChar(8)
+  priceUsd       Decimal? @db.Decimal(38, 18)
+  amountUsd      Decimal? @db.Decimal(38, 8)
+  tokenAmount    Decimal? @db.Decimal(38, 18)
+  blockNumber    BigInt?
+  txHash         String   @db.VarChar(180)
+  logIndex       Int      @default(0)
+  blockTime      DateTime
+  source         String   @db.VarChar(48) // helius | alchemy | quicknode | own-rpc
+  payloadJson    String?  @db.LongText
+  createdAt      DateTime @default(now())
+  @@index([chain, pairAddress, blockTime])
+  @@index([chain, tokenAddress, blockTime])
+  @@index([chain, walletAddress, blockTime])
+  @@index([eventType, blockTime])
+}
+
+model TokenHolderSnapshot {
+  id             BigInt   @id @default(autoincrement())
+  chain          String   @db.VarChar(24)
+  tokenAddress   String   @db.VarChar(180)
+  walletAddress  String   @db.VarChar(180)
+  balance        Decimal  @db.Decimal(38, 18)
+  percentage     Decimal? @db.Decimal(12, 8)
+  holderType     String?  @db.VarChar(32) // creator | lp | exchange | contract | unknown
+  observedAt     DateTime @default(now())
+  source         String   @db.VarChar(48)
+  @@index([chain, tokenAddress, observedAt])
+  @@index([chain, walletAddress, observedAt])
+}
+
+model MarketWalletProfile {
+  id             Int      @id @default(autoincrement())
+  chain          String   @db.VarChar(24)
+  walletAddress  String   @db.VarChar(180)
+  label          String?  @db.VarChar(80)
+  tradeCount     Int      @default(0)
+  volumeUsd      Decimal  @default(0) @db.Decimal(38, 8)
+  realizedPnlUsd Decimal? @db.Decimal(38, 8)
+  winRatePct     Decimal? @db.Decimal(7, 3)
+  score          Decimal? @db.Decimal(12, 6)
+  tag             String? @db.VarChar(40) // smart_money is a derived label, not a guarantee
+  lastSeenAt      DateTime?
+  evidenceCount   Int      @default(0)
+  portfolioValueUsd Decimal? @db.Decimal(38, 8)
+  updatedAt       DateTime @updatedAt
+  @@unique([chain, walletAddress])
+  @@index([chain, score, volumeUsd])
+  @@index([tag, updatedAt])
+}
+
+model UserBadge {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badgeKey    String   @db.VarChar(64)
+  name        String   @db.VarChar(80)
+  description String   @db.VarChar(240)
+  icon        String   @db.VarChar(32)
+  awardedAt   DateTime @default(now())
+  metadataJson String? @db.LongText
+  @@unique([userId, badgeKey])
+  @@index([userId, awardedAt])
+}
+
+model WhaleCampaignPreference {
+  userId       Int      @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  optedIn      Boolean  @default(false)
+  minPortfolioUsd Decimal @default(100000) @db.Decimal(38, 8)
+  chainsJson   String?  @db.VarChar(300)
+  updatedAt    DateTime @updatedAt
+}
+
+model DeveloperApiKey {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label        String   @db.VarChar(80)
+  keyHash      String   @unique @db.VarChar(128)
+  prefix       String   @db.VarChar(16)
+  scopesJson   String   @db.VarChar(500)
+  rateLimit    Int      @default(60)
+  lastUsedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime @default(now())
+  @@index([userId, createdAt])
+}
+
+
+model WhaleCampaignDelivery {
+  id           Int           @id @default(autoincrement())
+  promotionId  Int
+  promotion    CoinPromotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  userId       Int
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       String        @default("queued") // queued | delivered | read | dismissed
+  createdAt    DateTime      @default(now())
+  readAt       DateTime?
+  @@unique([promotionId, userId])
+  @@index([userId, status, createdAt])
+}
+
+
+model ExternalMarketAlertEvent {
+  id          Int                @id @default(autoincrement())
+  alertId     Int
+  alert       ExternalMarketAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  observedValue Decimal           @db.Decimal(38, 12)
+  message     String             @db.VarChar(240)
+  status      String             @default("created") // created | delivered | failed
+  triggeredAt DateTime           @default(now())
+  @@index([alertId, triggeredAt])
+}
+
+
+model TrackedMarketWallet {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain         String   @db.VarChar(24)
+  walletAddress String   @db.VarChar(180)
+  label         String?  @db.VarChar(80)
+  createdAt     DateTime @default(now())
+  @@unique([userId, chain, walletAddress])
+  @@index([userId, createdAt])
+}
+
+
+// On-chain deposits are indexed observations of transfers to user-owned,
+// non-custodial receive addresses. They are never represented as custodial
+// balances controlled by Pulsepit.
+model WalletDeposit {
+  id                 Int      @id @default(autoincrement())
+  userId             Int
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain              String   @db.VarChar(24)
+  asset              String   @db.VarChar(16)
+  txHash             String   @db.VarChar(180)
+  eventIndex         String   @default("0") @db.VarChar(32)
+  fromAddress        String?  @db.VarChar(180)
+  toAddress          String   @db.VarChar(180)
+  amount             Decimal  @db.Decimal(38, 18)
+  amountUsd          Decimal? @db.Decimal(22, 8)
+  confirmations      Int      @default(0)
+  requiredConfirms   Int      @default(1)
+  status             String   @default("confirming") // confirming | confirmed | failed
+  feeUsd             Decimal? @db.Decimal(18, 8)
+  feeAmount          Decimal? @db.Decimal(38, 18)
+  feeRate            Decimal? @db.Decimal(8, 6)
+  feeRecipient       String?  @db.VarChar(180)
+  feeStatus          String   @default("pending") // pending | paid | waived | not_quoted
+  feePaymentTxHash   String?  @unique @db.VarChar(180)
+  blockTime          DateTime?
+  observedAt         DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  rawProviderEvent   String?  @db.LongText
+  feePayments        WalletFeePayment[]
+  @@unique([chain, txHash, eventIndex])
+  @@index([userId, observedAt])
+  @@index([chain, toAddress, status])
+}
+
+// Fee payments are independent on-chain transfers from the user's wallet to
+// the published Pulsepit fee treasury. A record is written only after chain
+// verification succeeds.
+model WalletFeePayment {
+  id          Int           @id @default(autoincrement())
+  userId      Int
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  depositId   Int?
+  deposit     WalletDeposit? @relation(fields: [depositId], references: [id], onDelete: SetNull)
+  chain       String        @db.VarChar(24)
+  asset       String        @db.VarChar(16)
+  txHash      String        @db.VarChar(180)
+  amount      Decimal       @db.Decimal(38, 18)
+  amountUsd   Decimal       @db.Decimal(18, 8)
+  recipient   String        @db.VarChar(180)
+  status      String        @default("confirmed")
+  createdAt   DateTime      @default(now())
+  @@unique([chain, txHash])
+  @@index([userId, createdAt])
+}
+
+// User-signed outbound transfers broadcast directly from the self-custody
+// wallet. Private keys never leave the browser.
+model WalletTransaction {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain       String   @db.VarChar(24)
+  asset       String   @db.VarChar(16)
+  direction   String   // withdrawal | fee_payment
+  txHash      String   @db.VarChar(180)
+  fromAddress String   @db.VarChar(180)
+  toAddress   String   @db.VarChar(180)
+  amount      Decimal  @db.Decimal(38, 18)
+  status      String   @default("confirmed")
+  createdAt   DateTime @default(now())
+  @@unique([chain, txHash])
+  @@index([userId, createdAt])
+}
+
+
+// Cursor for the native-chain deposit poller. Each EVM chain is scanned
+// forward from the last fully processed block; duplicate transfers remain
+// idempotent through WalletDeposit's (chain, txHash, eventIndex) key.
+model WalletIndexerCursor {
+  id          Int      @id @default(autoincrement())
+  key         String   @unique @db.VarChar(220) // evm:ethereum, evm:bsc, or solana:<address>
+  chain       String   @db.VarChar(24)
+  blockNumber BigInt   @default(0)
+  lastSignature String? @db.VarChar(180)
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
+
+
+// Single-use, short-lived proof that a signed-in user controls a receive address.
+model WalletAddressChallenge {
+  id        String   @id @db.VarChar(64)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain     String   @db.VarChar(24)
+  address   String   @db.VarChar(180)
+  message   String   @db.VarChar(700)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, chain, address, expiresAt])
+}
+
+
+// Append-only administrative audit trail with searchable actor/resource metadata.
+model AdminAuditLog {
+  id          String   @id @default(cuid()) @db.VarChar(30)
+  actorUserId Int?
+  actorRole   String   @db.VarChar(24)
+  action      String   @db.VarChar(80)
+  resource    String   @db.VarChar(80)
+  resourceId  String?  @db.VarChar(120)
+  severity    String   @default("info") @db.VarChar(16)
+  outcome     String   @default("success") @db.VarChar(16)
+  reason      String?  @db.VarChar(500)
+  metadata    String?  @db.LongText
+  requestId   String?  @db.VarChar(80)
+  ipHash      String?  @db.VarChar(64)
+  userAgent   String?  @db.VarChar(255)
+  previousHash String? @db.VarChar(64)
+  eventHash   String?  @unique @db.VarChar(64)
+  sequence    BigInt?  @unique @db.BigInt
+  createdAt   DateTime @default(now())
+  @@index([createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([resource, createdAt])
+  @@index([action, createdAt])
+  @@index([severity, createdAt])
+  @@index([outcome, createdAt])
+  @@index([previousHash])
+}
+
+// A single locked head row serializes audit writes so concurrent events cannot fork the hash chain.
+model AdminAuditChainHead {
+  id        Int      @id @default(1)
+  lastHash     String   @db.VarChar(64)
+  lastSequence BigInt   @default(0) @db.BigInt
+  updatedAt    DateTime @updatedAt
+}
+
+// Compact health history for operational dashboards. Component payloads contain
+// status and timings only; never credentials, host secrets or request bodies.
+model SystemHealthSnapshot {
+  id            Int      @id @default(autoincrement())
+  overallStatus String   @db.VarChar(16)
+  components    String   @db.LongText
+  latencyMs     Int
+  checkedAt     DateTime @default(now())
+  @@index([checkedAt])
+  @@index([overallStatus, checkedAt])
+}
+
+
+// Internal exchange ledger. These are explicitly virtual, non-redeemable
+// positions derived from user-authorized on-chain balance snapshots. They do
+// not move, custody, encumber, or represent ownership of the underlying coins.
+model InternalLedgerAccount {
+  id          String   @id @default(cuid()) @db.VarChar(191)
+  accountKey  String   @unique @db.VarChar(140)
+  userId      Int?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset       String   @db.VarChar(16)
+  accountType String   @db.VarChar(32) // user_available | snapshot_contra | exchange_clearing | fee_revenue | spread_revenue
+  mode        String   @default("virtual") @db.VarChar(16)
+  balance     Decimal  @default(0) @db.Decimal(38, 18)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  entries     InternalLedgerEntry[]
+
+  @@index([userId, asset, accountType])
+  @@index([asset, accountType])
+}
+
+// High-water snapshots prevent repeated sync clicks from importing the same
+// observed native-chain balance more than once. Snapshot imports are virtual.
+model InternalLedgerSnapshot {
+  id                     String   @id @default(cuid()) @db.VarChar(191)
+  userId                 Int
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset                  String   @db.VarChar(16)
+  lastObservedBalance    Decimal  @default(0) @db.Decimal(38, 18)
+  maxObservedBalance     Decimal  @default(0) @db.Decimal(38, 18)
+  cumulativeImported     Decimal  @default(0) @db.Decimal(38, 18)
+  lastSyncedAt           DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@unique([userId, asset])
+  @@index([userId, lastSyncedAt])
+}
+
+model InternalLedgerQuote {
+  id             String   @id @default(cuid()) @db.VarChar(191)
+  userId         Int
+  user           User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  fromAsset      String   @db.VarChar(16)
+  toAsset        String   @db.VarChar(16)
+  fromAmount     Decimal  @db.Decimal(38, 18)
+  grossToAmount  Decimal  @db.Decimal(38, 18)
+  spreadAmount   Decimal  @db.Decimal(38, 18)
+  feeAmount      Decimal  @db.Decimal(38, 18)
+  toAmount       Decimal  @db.Decimal(38, 18)
+  fromUsdPrice   Decimal  @db.Decimal(24, 10)
+  toUsdPrice     Decimal  @db.Decimal(24, 10)
+  rate           Decimal  @db.Decimal(38, 18)
+  notionalUsd    Decimal  @db.Decimal(22, 8)
+  feeBps         Int
+  spreadBps      Int
+  priceSource    String   @db.VarChar(48)
+  priceObservedAt DateTime @default(now())
+  expiresAt      DateTime
+  status         String   @default("quoted") @db.VarChar(20) // quoted | executing | executed | expired | rejected
+  createdAt      DateTime @default(now())
+  transaction    InternalLedgerTransaction?
+
+  @@index([userId, status, expiresAt])
+  @@index([createdAt])
+}
+
+model InternalLedgerTransaction {
+  id             String   @id @default(cuid()) @db.VarChar(191)
+  reference      String   @unique @db.VarChar(64)
+  userId         Int
+  user           User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  quoteId        String?  @unique @db.VarChar(191)
+  quote          InternalLedgerQuote? @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  reversesTransactionId String? @unique @db.VarChar(191)
+  reversesTransaction InternalLedgerTransaction? @relation("InternalLedgerReversal", fields: [reversesTransactionId], references: [id], onDelete: Restrict)
+  reversedBy     InternalLedgerTransaction? @relation("InternalLedgerReversal")
+  idempotencyKey String   @unique @db.VarChar(120)
+  kind           String   @db.VarChar(24) // snapshot_funding | conversion | reversal
+  mode           String   @default("virtual") @db.VarChar(16)
+  fromAsset      String   @db.VarChar(16)
+  toAsset        String   @db.VarChar(16)
+  fromAmount     Decimal  @db.Decimal(38, 18)
+  grossToAmount  Decimal  @db.Decimal(38, 18)
+  spreadAmount   Decimal  @db.Decimal(38, 18)
+  feeAmount      Decimal  @db.Decimal(38, 18)
+  toAmount       Decimal  @db.Decimal(38, 18)
+  rate           Decimal  @db.Decimal(38, 18)
+  notionalUsd    Decimal  @db.Decimal(22, 8)
+  feeBps         Int      @default(0)
+  spreadBps      Int      @default(0)
+  status         String   @default("completed") @db.VarChar(20)
+  description    String?  @db.VarChar(240)
+  createdAt      DateTime @default(now())
+  entries        InternalLedgerEntry[]
+
+  @@index([userId, createdAt])
+  @@index([kind, createdAt])
+}
+
+// Immutable, signed postings. Every transaction is balanced independently
+// for each asset; account.balance is only a transactional read-optimized cache.
+model InternalLedgerEntry {
+  id            BigInt   @id @default(autoincrement())
+  transactionId String   @db.VarChar(191)
+  transaction   InternalLedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  accountId     String   @db.VarChar(191)
+  account       InternalLedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  asset         String   @db.VarChar(16)
+  amount        Decimal  @db.Decimal(38, 18) // positive increases the account balance; negative decreases it
+  memo          String?  @db.VarChar(240)
+  createdAt     DateTime @default(now())
+
+  @@index([transactionId, asset])
+  @@index([accountId, createdAt])
+}
+
+// Separate customer custody accounts. Addresses are provisioned by an external
+// custody signer; they are not the user's browser-generated self-custody keys.
+model CustodyReserveAccount {
+  id                 String   @id @default(cuid()) @db.VarChar(191)
+  userId             Int
+  user               User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  chain              String   @db.VarChar(24)
+  asset              String   @db.VarChar(16)
+  address            String   @db.VarChar(180)
+  providerAddressRef String   @db.VarChar(191)
+  status             String   @default("active") @db.VarChar(16)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  deposits           CustodyDeposit[]
+  withdrawals        CustodyWithdrawal[]
+
+  @@unique([userId, asset])
+  @@unique([chain, address])
+  @@index([chain, asset, status])
+}
+
+// Append-only double-entry books for actual provider-custodied assets.
+// This ledger is funded only by finalized, independently chain-verified deposits.
+model CustodyLedgerAccount {
+  id          String   @id @default(cuid()) @db.VarChar(191)
+  accountKey  String   @unique @db.VarChar(160)
+  userId      Int?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset       String   @db.VarChar(16)
+  accountType String   @db.VarChar(32) // user_available | user_withdrawal_hold | deposit_clearing | withdrawal_clearing | admin_adjustment_clearing
+  balance     Decimal  @default(0) @db.Decimal(38, 18)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  entries     CustodyLedgerEntry[]
+
+  @@index([userId, asset, accountType])
+  @@index([asset, accountType])
+}
+
+model CustodyLedgerTransaction {
+  id             String   @id @default(cuid()) @db.VarChar(191)
+  reference      String   @unique @db.VarChar(64)
+  userId         Int
+  user           User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  kind           String   @db.VarChar(32) // deposit | withdrawal_hold | withdrawal_settlement | admin_adjustment
+  chain          String   @db.VarChar(24)
+  asset          String   @db.VarChar(16)
+  amount         Decimal  @db.Decimal(38, 18)
+  idempotencyKey String   @unique @db.VarChar(120)
+  reversalOfTransactionId String? @unique @db.VarChar(191)
+  txHash         String?  @db.VarChar(180)
+  status         String   @db.VarChar(24)
+  description    String?  @db.VarChar(240)
+  createdAt      DateTime @default(now())
+  entries        CustodyLedgerEntry[]
+  deposit        CustodyDeposit?
+
+  @@index([userId, createdAt])
+  @@index([kind, createdAt])
+  @@index([chain, txHash])
+}
+
+model CustodyLedgerEntry {
+  id            BigInt   @id @default(autoincrement())
+  transactionId String   @db.VarChar(191)
+  transaction   CustodyLedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  accountId     String   @db.VarChar(191)
+  account       CustodyLedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  asset         String   @db.VarChar(16)
+  amount        Decimal  @db.Decimal(38, 18)
+  memo          String?  @db.VarChar(240)
+  createdAt     DateTime @default(now())
+
+  @@index([transactionId, asset])
+  @@index([accountId, createdAt])
+}
+
+model CustodyDeposit {
+  id                  String   @id @default(cuid()) @db.VarChar(191)
+  providerEventId     String   @unique @db.VarChar(191)
+  userId              Int
+  user                User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  accountId           String   @db.VarChar(191)
+  account             CustodyReserveAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  ledgerTransactionId String   @unique @db.VarChar(191)
+  ledgerTransaction   CustodyLedgerTransaction @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  chain               String   @db.VarChar(24)
+  asset               String   @db.VarChar(16)
+  txHash              String   @db.VarChar(180)
+  fromAddress         String   @db.VarChar(180)
+  toAddress           String   @db.VarChar(180)
+  amount              Decimal  @db.Decimal(38, 18)
+  confirmations       Int      @default(0)
+  status              String   @default("confirmed") @db.VarChar(24)
+  createdAt           DateTime @default(now())
+
+  @@unique([chain, txHash, accountId])
+  @@index([userId, createdAt])
+}
+
+model CustodyWithdrawal {
+  id                         String   @id @default(cuid()) @db.VarChar(191)
+  reference                  String   @unique @db.VarChar(64)
+  userId                     Int
+  user                       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  accountId                  String   @db.VarChar(191)
+  account                    CustodyReserveAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  chain                      String   @db.VarChar(24)
+  asset                      String   @db.VarChar(16)
+  toAddress                  String   @db.VarChar(180)
+  amount                     Decimal  @db.Decimal(38, 18)
+  estimatedFee               Decimal  @db.Decimal(38, 18)
+  actualFee                  Decimal? @db.Decimal(38, 18)
+  providerQuoteId            String   @db.VarChar(191)
+  quoteExpiresAt             DateTime
+  idempotencyKey             String   @unique @db.VarChar(120)
+  status                     String   @default("requested") @db.VarChar(24) // requested | broadcasting | broadcast_unknown | confirming | confirmed | failed
+  holdTransactionId          String   @db.VarChar(191)
+  ledgerSettlementTransactionId String? @unique @db.VarChar(191)
+  providerTransferId         String?  @db.VarChar(191)
+  txHash                     String?  @unique @db.VarChar(180)
+  confirmations              Int      @default(0)
+  ledgerSettledAt            DateTime?
+  confirmedAt                DateTime?
+  failureReason              String?  @db.VarChar(240)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+  @@index([accountId, status])
+}
+
+// Ordinary single-admin adjustments stay at or below these native amounts.
+// A larger debit or credit stays pending until a second authorized administrator approves it.
+model AdjustmentLimit {
+  asset           String   @id @db.VarChar(16)
+  ordinaryLimit   Decimal  @db.Decimal(38, 18)
+  updatedAt       DateTime @updatedAt
+  updatedByUserId Int?
+}
+
+model BalanceAdjustmentProposal {
+  id                String   @id @default(cuid()) @db.VarChar(191)
+  reference         String   @unique @db.VarChar(64)
+  userId            Int
+  customer          User     @relation("AdjustmentCustomer", fields: [userId], references: [id], onDelete: Restrict)
+  asset             String   @db.VarChar(16)
+  direction         String   @db.VarChar(8)
+  amount            Decimal  @db.Decimal(38, 18)
+  ordinaryLimit     Decimal  @db.Decimal(38, 18)
+  reason            String   @db.VarChar(240)
+  status            String   @db.VarChar(32)
+  balanceBefore     Decimal? @db.Decimal(38, 18)
+  balanceAfter      Decimal? @db.Decimal(38, 18)
+  requestedByUserId Int
+  requester         User     @relation("AdjustmentRequester", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  decidedByUserId   Int?
+  decider           User?    @relation("AdjustmentDecider", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+  idempotencyKey    String   @unique @db.VarChar(120)
+  createdAt         DateTime @default(now())
+  decidedAt         DateTime?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+// Customer deposits and withdrawals controlled by the internal ledger.
+// These rows are not chain broadcasts and do not move a custody signer.
+model InternalCashAccount {
+  id        String   @id @default(cuid()) @db.VarChar(191)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset     String   @db.VarChar(16)
+  available Decimal  @default(0) @db.Decimal(38, 18)
+  held      Decimal  @default(0) @db.Decimal(38, 18)
+  version   Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, asset])
+}
+
+model InternalCashTransaction {
+  id                  String   @id @default(cuid()) @db.VarChar(191)
+  reference           String   @unique @db.VarChar(64)
+  userId              Int
+  user                User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset               String   @db.VarChar(16)
+  chain               String   @db.VarChar(24)
+  kind                String   @db.VarChar(24)
+  direction           String   @db.VarChar(8)
+  amount              Decimal  @db.Decimal(38, 18)
+  balanceBefore       Decimal  @db.Decimal(38, 18)
+  balanceAfter        Decimal  @db.Decimal(38, 18)
+  administratorUserId Int?
+  approverUserId      Int?
+  reason              String   @db.VarChar(240)
+  status              String   @db.VarChar(32)
+  reversesReference   String?  @unique @db.VarChar(64)
+  createdAt           DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([asset, createdAt])
+  @@index([kind, createdAt])
+}
+
+model WithdrawalApprovalPolicy {
+  asset                      String   @id @db.VarChar(16)
+  threshold                  Decimal  @db.Decimal(38, 18)
+  requireIndependentApproval Boolean  @default(true)
+  riskCheck                  Boolean  @default(true)
+  updatedAt                  DateTime @updatedAt
+  updatedByUserId            Int?
+}
+
+model AccountRestriction {
+  id          String   @id @default(cuid()) @db.VarChar(191)
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset       String   @db.VarChar(16)
+  status      String   @db.VarChar(16)
+  reason      String   @db.VarChar(240)
+  reference   String   @db.VarChar(64)
+  actorUserId Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, asset])
+  @@index([status])
+}
+
+model CustomerAccountStatement {
+  id                  String   @id @default(cuid()) @db.VarChar(191)
+  userId              Int
+  user                User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset               String   @db.VarChar(16)
+  ledgerClass         String   @db.VarChar(24)
+  kind                String   @db.VarChar(24)
+  openingBalance      Decimal  @db.Decimal(38, 18)
+  amount              Decimal  @db.Decimal(38, 18)
+  closingBalance      Decimal  @db.Decimal(38, 18)
+  administratorUserId Int?
+  approverUserId      Int?
+  reason              String   @db.VarChar(240)
+  reference           String   @db.VarChar(64)
+  createdAt           DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([ledgerClass, createdAt])
+  @@index([reference])
+}
+
+model RiskFlag {
+  id        String   @id @default(cuid()) @db.VarChar(191)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  code      String   @db.VarChar(64)
+  severity  String   @db.VarChar(16)
+  detail    String   @db.VarChar(240)
+  reference String?  @db.VarChar(64)
+  status    String   @default("open") @db.VarChar(16)
+  createdAt DateTime @default(now())
+
+  @@index([userId, status, createdAt])
+  @@index([code, createdAt])
+}
+
+model WithdrawalReconciliation {
+  id              String   @id @default(cuid()) @db.VarChar(191)
+  withdrawalId    String?  @db.VarChar(191)
+  reference       String   @unique @db.VarChar(64)
+  userId          Int
+  user            User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset           String   @db.VarChar(16)
+  amount          Decimal  @db.Decimal(38, 18)
+  status          String   @db.VarChar(32)
+  providerFailure String?  @db.VarChar(240)
+  duplicateOf     String?  @db.VarChar(64)
+  manualReason    String?  @db.VarChar(240)
+  txHash          String?  @db.VarChar(180)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  events          WithdrawalReconciliationEvent[]
+
+  @@index([userId, status, updatedAt])
+}
+
+model WithdrawalReconciliationEvent {
+  id               String   @id @default(cuid()) @db.VarChar(191)
+  reconciliationId String   @db.VarChar(191)
+  reconciliation   WithdrawalReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Cascade)
+  fromStatus       String   @db.VarChar(32)
+  toStatus         String   @db.VarChar(32)
+  kind             String   @db.VarChar(32)
+  reason           String   @db.VarChar(240)
+  actorUserId      Int?
+  createdAt        DateTime @default(now())
+
+  @@index([reconciliationId, createdAt])
+}

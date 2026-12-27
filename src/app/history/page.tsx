@@ -1,0 +1,1 @@
+import{requireUser}from'@/lib/server-guards';import HistoryClient from './history-client';export const metadata={title:'On-chain History — Pulsepit'};export default async function HistoryPage(){await requireUser();return <HistoryClient/>;}

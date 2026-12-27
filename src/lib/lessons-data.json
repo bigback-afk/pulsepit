@@ -1,0 +1,178 @@
+[
+  {
+    "id": "l1",
+    "title": "What is a meme coin?",
+    "body": "Meme coins are crypto tokens with little to no underlying utility, driven by community and speculation. Most go to zero.",
+    "minutes": 4,
+    "level": "Beginner",
+    "full": "Meme coins are cryptocurrencies born from internet culture — jokes, animals, celebrities — rather than from a product roadmap. DOGE started as a joke in 2013; SHIB, PEPE and thousands of others followed.\n\nWhat actually moves them: community hype, social momentum (X/Twitter, Telegram, TikTok), listings and pure speculation. What does not move them: cash flow, earnings or adoption — because there is none.\n\nThe honest math: studies of new token launches show the overwhelming majority of meme coins lose more than 90% of their value within months, and many go to effectively zero. The few that survive are the exception, not the plan.",
+    "points": [
+      "Utility: usually none — price is driven by attention, not fundamentals",
+      "Most meme coins trend to zero; survivors are rare exceptions",
+      "Social momentum is the signal to watch, but it cuts both ways"
+    ],
+    "quiz": {
+      "q": "What primarily drives a meme coin’s price?",
+      "options": [
+        "Company earnings",
+        "Community attention and speculation",
+        "Interest rates"
+      ],
+      "answer": 1
+    }
+  },
+  {
+    "id": "l2",
+    "title": "Liquidity & slippage",
+    "body": "Thin liquidity means your own order moves the price. Always check the liquidity pool before sizing a position.",
+    "minutes": 6,
+    "level": "Beginner",
+    "full": "Liquidity is how much capital sits in a token’s trading pool. A $50M market cap with $30K liquidity is not really worth $50M — the moment anyone sells, the price collapses.\n\nSlippage is the gap between the price you see and the price you actually get. On thin pools your own order moves the market: buying $2,000 into a $10,000 pool can push the price up 20%+ before your order fills — meaning you bought the top of your own pump.\n\nPulsepit shows the estimated slippage on every order ticket and models it as 0.35·√(size/liquidity). If the estimate turns orange, you are the whale in a puddle: half your money is paying the spread.\n\nRules of thumb: check liquidity before market cap; keep single orders well under 1–2% of the pool; assume the quoted depth is only the first layer.",
+    "points": [
+      "Liquidity = real money in the pool; market cap can be an illusion",
+      "Slippage grows with the square root of your order size relative to the pool",
+      "If the slippage estimate is orange, your order itself is the price"
+    ],
+    "quiz": {
+      "q": "A coin shows $40M market cap but only $25K liquidity. What does that tell you?",
+      "options": [
+        "The coin is undervalued",
+        "Exiting a large position would crash the price",
+        "Liquidity equals market cap"
+      ],
+      "answer": 1
+    }
+  },
+  {
+    "id": "l3",
+    "title": "Rug pulls & red flags",
+    "body": "Unlocked developer wallets, hidden LP burns and anonymous teams are classic rug-pull signals. Report suspicious tokens.",
+    "minutes": 7,
+    "level": "Intermediate",
+    "full": "A rug pull is when the people who created a token drain the value and abandon it. The mechanics are simple: the deployer holds a large share of supply, waits for buyers, then dumps everything or removes the liquidity pool entirely.\n\nRed flags to check before buying:\n• Developer wallet concentration — a single wallet holding 10%+ of supply can end the project in one transaction\n• Liquidity not locked or burned — if the LP can be withdrawn, it will be\n• Anonymous team with no track record and no audit\n• Sudden liquidity drops or a chart that only goes up on very low volume (wash trading)\n\nPulsepit auto-detects many rug patterns and freezes flagged tokens — but automation is a safety net, not a guarantee. The ⚑ report buttons put a token in the moderation queue immediately.",
+    "points": [
+      "Check developer wallet concentration before buying",
+      "Unlocked liquidity is an exit door left open",
+      "Report suspicious tokens — moderators review every report"
+    ],
+    "quiz": {
+      "q": "Which is the clearest rug-pull red flag?",
+      "options": [
+        "A locked liquidity pool",
+        "A developer wallet holding 20% of supply",
+        "A high trading volume"
+      ],
+      "answer": 1
+    }
+  },
+  {
+    "id": "l4",
+    "title": "Position sizing",
+    "body": "Risk only what you can afford to lose entirely. A common meme-coin rule: no single position over a small % of your portfolio.",
+    "minutes": 5,
+    "level": "Beginner",
+    "full": "Position sizing is deciding how much to put into one trade before you click buy — and it matters more than picking winners.\n\nThe core idea: in meme coins, any single position can go to zero. If one trade can wipe you out, one bad day will. So the size of a position should be set by how wrong you can afford to be, not by how right you think you are.\n\nA practical framework:\n• Decide the maximum % of your portfolio for one meme position — many experienced traders cap it at 1–5%\n• Divide your intended entry into 2–3 tranches so you don’t buy the entire top\n• Write down your exit before you enter: profit target and maximum loss\n• Never add to a losing position just to \"fix\" the average\n\nPulsepit’s voluntary limits (Wallet tab) enforce your per-trade cap automatically — you set the guardrail once, the engine enforces it on every order.",
+    "points": [
+      "Size positions by how wrong you can afford to be",
+      "Cap single meme positions at a small % of your portfolio",
+      "Set voluntary limits once and let the engine enforce them"
+    ],
+    "quiz": {
+      "q": "What is the safest way to size a meme-coin position?",
+      "options": [
+        "All-in on conviction",
+        "A small fixed % of your portfolio",
+        "Double up after a loss to recover"
+      ],
+      "answer": 1
+    }
+  },
+  {
+    "id": "l5",
+    "title": "Drawdown & cooling off",
+    "body": "A -8% day triggers Pulsepit’s automatic cooling-off: new buys pause so you can step back and review.",
+    "minutes": 5,
+    "level": "Intermediate",
+    "full": "A drawdown is the fall from a peak to a trough. What matters is not that drawdowns happen — they always do — but how you behave during them.\n\nRevenge trading is the classic account killer: you lose, you feel the need to win it back immediately, you size up, you lose more. Studies of retail trading consistently show that the largest losses cluster right after the largest losses.\n\nPulsepit’s cooling-off is designed for exactly this: when your day P&L hits -8%, new buys pause for 60 seconds. It is not a punishment — it is a circuit breaker that forces a breath between impulse and order. During cooling-off you can still watch, research and sell; you just can’t chase.\n\nThe skill to build: notice the urge to \"win it back now\" and treat it as a signal to stop, not to trade. The market will still be there tomorrow.",
+    "points": [
+      "Revenge trading turns small losses into account-enders",
+      "Cooling-off forces a pause between impulse and order",
+      "The \"win it back now\" urge is a stop signal, not a buy signal"
+    ],
+    "quiz": {
+      "q": "What should you do when you feel the urge to win back losses immediately?",
+      "options": [
+        "Double your position size",
+        "Pause and step back — that urge is the danger signal",
+        "Buy the same coin again"
+      ],
+      "answer": 1
+    }
+  },
+  {
+    "id": "l6",
+    "title": "Copy trading, honestly",
+    "body": "Copying a trader copies their risk, not just their returns. Check sample size, drawdown and consistency — not just ROI.",
+    "minutes": 6,
+    "level": "Intermediate",
+    "full": "Copy trading mirrors another trader’s positions into your account at an amount you set per trade. It is convenient — and it copies everything, including the risk.\n\nHow to read a trader profile honestly:\n• ROI alone is noise — a 200% ROI on 12 trades is luck until proven otherwise. Sample size matters: 300+ trades says something\n• Max drawdown is what you would have felt. A trader up 180% with a -55% drawdown means you needed the stomach to watch half your money disappear mid-way\n• Win rate without payoff is misleading — 40% winners with 3:1 payoffs beats 70% winners that give it all back on one loss\n• Recency: check the recent P&L curve, not just the lifetime number\n\nBefore following anyone on Pulsepit, open their profile, read the lifetime earnings, average profit per trade and the P&L history — and set a per-trade amount you are comfortable losing entirely. You can stop copying at any time; positions already mirrored stay yours.",
+    "points": [
+      "You copy risk, not just returns",
+      "Sample size and drawdown matter more than headline ROI",
+      "Set a per-trade amount you are comfortable losing entirely"
+    ],
+    "quiz": {
+      "q": "Which trader is statistically more trustworthy?",
+      "options": [
+        "+250% ROI over 14 trades",
+        "+80% ROI over 400 trades with -22% max drawdown",
+        "A trader with no drawdown data"
+      ],
+      "answer": 1
+    }
+  },
+  {
+    "id": "l7",
+    "title": "Wallet & key security",
+    "body": "Your keys, your coins — and your responsibility. Verify deposit addresses, beware of \"support\" DMs, and never share recovery phrases.",
+    "minutes": 5,
+    "level": "Beginner",
+    "full": "Crypto transactions are irreversible. There is no chargeback, no fraud department, no password reset. That power is the point — and the risk.\n\nNon-negotiable rules:\n• Never share a seed phrase or recovery words. No legitimate service, support agent or trader will ever ask for it\n• \"Support\" DMs after you post a problem publicly are almost always scams\n• Always verify the first and last characters of a deposit address — clipboard malware swaps addresses silently\n• Send a small test transaction first when moving a large amount\n• On Pulsepit, deposits are matched by asset and network: sending BTC to an ETH address is usually unrecoverable\n\nTreat every unsolicited \"opportunity\" in your DMs as a scam until proven otherwise — the proven-otherwise case basically never happens.",
+    "points": [
+      "Never share seed phrases — anyone asking is a scammer",
+      "Verify deposit addresses character by character",
+      "Irreversible means no do-overs: test transactions first"
+    ],
+    "quiz": {
+      "q": "A \"support agent\" DMs asking for your recovery phrase. What do you do?",
+      "options": [
+        "Share it to fix the issue",
+        "Ignore and report — it is a scam",
+        "Share only the first half"
+      ],
+      "answer": 1
+    }
+  },
+  {
+    "id": "l8",
+    "title": "Reading the Pulsepit terminal",
+    "body": "Tickers, sparklines, liquidity, volume, the live feed and impact estimates — what each number actually means.",
+    "minutes": 6,
+    "level": "Beginner",
+    "full": "The terminal refreshes every 5 seconds across all four networks. Here is what each element tells you:\n\n• Ticker & 24h change — the headline move. Sparklines show the shape: steady grind vs. one violent candle\n• Volume — how much changed hands. Price up on thin volume is a flag; someone can exit and reverse it in one sale\n• Liquidity — the depth of the pool you are trading into (see the liquidity lesson)\n• The live feed — what archetype wallets are doing right now: scouts entering early, momentum chasing spikes, contrarians buying fear, whales sizing up. Watch what they do, not what they say\n• Order ticket estimates — fill price, quantity and slippage update live as you type the amount. If slippage turns orange, your order is the market\n\nPractice this in the demo account first: open a few trades, watch how slippage and the feed respond, and build pattern recognition with zero risk before using real funds.",
+    "points": [
+      "Volume and liquidity give price moves their meaning",
+      "The live feed shows real-time wallet archetypes in action",
+      "Practice reading the terminal in the demo account first"
+    ],
+    "quiz": {
+      "q": "A coin is up 40% on very low volume. What is the most likely read?",
+      "options": [
+        "Strong, sustainable uptrend",
+        "A thin move that can reverse in one sale",
+        "Time to go all-in"
+      ],
+      "answer": 1
+    }
+  }
+]
